@@ -80,7 +80,7 @@ func runClient(ctx context.Context, serverAddress string) error {
 			score := client.ScoreForSnake(state, playerID)
 
 			clearConsole()
-			fmt.Printf("ONLINE SNAKE  |  Очки: %d\n", score)
+			fmt.Printf("Очки: %d\n", score)
 			fmt.Println("W/A/S/D — движение  |  Q — выход")
 			fmt.Println()
 			fmt.Print(client.Render(state))

@@ -84,9 +84,33 @@ func (s *Server) Run(ctx context.Context) error {
 		case id := <-s.disconnects:
 			s.disconnectClient(id)
 		case <-ticker.C:
-			s.game.Tick()
+			events := s.game.Tick()
+			s.handleGameEvents(events)
 			s.broadcastState()
 		}
+	}
+}
+
+func (s *Server) handleGameEvents(events []game.Event) {
+	for _, event := range events {
+		if event.Type != game.SnakeDied {
+			continue
+		}
+
+		conn, exists := s.clients[event.SnakeID]
+		if exists {
+			message, err := protocol.NewMessage(
+				protocol.GameOverMessage,
+				protocol.GameOver{Message: "your snake crashed"},
+			)
+			if err == nil {
+				if err := json.NewEncoder(conn).Encode(message); err != nil {
+					log.Printf("cannot send game over to snake %d: %v", event.SnakeID, err)
+				}
+			}
+		}
+
+		s.disconnectClient(event.SnakeID)
 	}
 }
 

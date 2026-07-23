@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"net"
@@ -10,61 +11,92 @@ import (
 	"online-snake/internal/protocol"
 	"os/signal"
 	"syscall"
+	"time"
 )
 
-const (
-	network = "tcp"
-	port    = ":8080"
-)
+const defaultServerAddress = "127.0.0.1:8080"
 
 func main() {
+	serverAddress := flag.String(
+		"server",
+		defaultServerAddress,
+		"TCP address of the snake server, for example 192.168.1.10:8080",
+	)
+	flag.Parse()
+
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	conn, err := net.Dial("tcp", ":8080")
+	for {
+		err := runClient(ctx, *serverAddress)
+		switch {
+		case err == nil || errors.Is(err, client.ErrQuit):
+			return
+		case errors.Is(err, client.ErrGameOver):
+			clearConsole()
+			fmt.Println("GAME OVER")
+			fmt.Println("Переподключаемся к серверу...")
+
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(time.Second):
+			}
+		default:
+			if ctx.Err() == nil {
+				log.Printf("client stopped: %v", err)
+			}
+			return
+		}
+	}
+}
+
+func runClient(ctx context.Context, serverAddress string) error {
+	conn, err := net.Dial("tcp", serverAddress)
 	if err != nil {
-		fmt.Printf("failed connect to server: %v\n", err)
-		return
+		return fmt.Errorf("connect to server: %w", err)
 	}
 	defer conn.Close()
 
+	connectionContext, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	c := client.New(conn)
-
 	states := make(chan protocol.GameState, 1)
-
 	receiveErrors := make(chan error, 1)
-
-	go func() {
-		receiveErrors <- c.Receive(ctx, states)
-	}()
-
 	inputErrors := make(chan error, 1)
 
 	go func() {
-		inputErrors <- client.SendInputs(ctx, conn)
+		receiveErrors <- c.Receive(connectionContext, states)
+	}()
+	go func() {
+		inputErrors <- client.SendInputs(connectionContext, conn)
 	}()
 
 	for {
 		select {
 		case state := <-states:
+			playerID, _ := c.SnakeID()
+			score := client.ScoreForSnake(state, playerID)
+
 			clearConsole()
+			fmt.Printf("ONLINE SNAKE  |  Очки: %d\n", score)
+			fmt.Println("W/A/S/D — движение  |  Q — выход")
+			fmt.Println()
 			fmt.Print(client.Render(state))
 
 		case err := <-receiveErrors:
-			if err != nil && ctx.Err() == nil {
-				log.Printf("receive state: %v", err)
-			}
-			return
+			cancel()
+			_ = conn.Close()
+			<-inputErrors
+			return err
 		case err := <-inputErrors:
-			if errors.Is(err, client.ErrQuit) {
-				return
-			}
-			if err != nil && ctx.Err() == nil {
-				log.Printf("send input: %v", err)
-			}
-			return
+			cancel()
+			_ = conn.Close()
+			<-receiveErrors
+			return err
 		case <-ctx.Done():
-			return
+			return nil
 		}
 	}
 }

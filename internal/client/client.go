@@ -7,14 +7,28 @@ import (
 	"fmt"
 	"net"
 	"online-snake/internal/protocol"
+	"sync"
 
 	"github.com/eiannone/keyboard"
 )
 
-var ErrQuit = errors.New("quit requested")
+var (
+	ErrQuit     = errors.New("quit requested")
+	ErrGameOver = errors.New("game over")
+)
 
 type Client struct {
-	conn net.Conn
+	conn       net.Conn
+	mu         sync.RWMutex
+	snakeID    uint64
+	hasSnakeID bool
+}
+
+func (c *Client) SnakeID() (uint64, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	return c.snakeID, c.hasSnakeID
 }
 
 func New(conn net.Conn) *Client {
@@ -50,19 +64,35 @@ func (c *Client) Receive(
 			return fmt.Errorf("failed to decode message: %w", err)
 		}
 
-		if message.Type != protocol.StateMessage {
-			continue
-		}
+		switch message.Type {
+		case protocol.WelcomeMessage:
+			var welcome protocol.Welcome
+			if err := message.UnmarshalPayload(&welcome); err != nil {
+				return err
+			}
 
-		var state protocol.GameState
-		if err := message.UnmarshalPayload(&state); err != nil {
-			return err
-		}
+			c.mu.Lock()
+			c.snakeID = welcome.SnakeID
+			c.hasSnakeID = true
+			c.mu.Unlock()
+		case protocol.StateMessage:
+			var state protocol.GameState
+			if err := message.UnmarshalPayload(&state); err != nil {
+				return err
+			}
 
-		select {
-		case states <- state:
-		case <-ctx.Done():
-			return nil
+			select {
+			case states <- state:
+			case <-ctx.Done():
+				return nil
+			}
+		case protocol.GameOverMessage:
+			var gameOver protocol.GameOver
+			if err := message.UnmarshalPayload(&gameOver); err != nil {
+				return err
+			}
+
+			return fmt.Errorf("%w: %s", ErrGameOver, gameOver.Message)
 		}
 	}
 }

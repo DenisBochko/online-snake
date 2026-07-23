@@ -8,10 +8,11 @@ import (
 type MessageType string
 
 const (
-	InputMessage   MessageType = "input"
-	WelcomeMessage MessageType = "welcome"
-	StateMessage   MessageType = "state"
-	ErrorMessage   MessageType = "error"
+	InputMessage    MessageType = "input"
+	WelcomeMessage  MessageType = "welcome"
+	StateMessage    MessageType = "state"
+	GameOverMessage MessageType = "game_over"
+	ErrorMessage    MessageType = "error"
 )
 
 type Message struct {
@@ -48,6 +49,10 @@ type Welcome struct {
 }
 
 type Error struct {
+	Message string `json:"message"`
+}
+
+type GameOver struct {
 	Message string `json:"message"`
 }
 

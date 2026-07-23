@@ -22,9 +22,21 @@ func TestRender(t *testing.T) {
 		},
 	}
 
-	expectedResult := "..@\noo.\n"
+	expectedResult := "..@\noO.\n"
 
 	gotResult := Render(state)
 
 	assert.Equal(t, expectedResult, gotResult)
+}
+
+func TestScoreForSnake(t *testing.T) {
+	state := protocol.GameState{
+		Snakes: []protocol.SnakeState{
+			{ID: 1, Score: 3},
+			{ID: 2, Score: 7},
+		},
+	}
+
+	assert.Equal(t, 7, ScoreForSnake(state, 2))
+	assert.Equal(t, 0, ScoreForSnake(state, 10))
 }
